@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
 const CartView = ({
   cart,
@@ -9,7 +9,7 @@ const CartView = ({
   handleCheckoutConfirmation,
   paymentLoading
 }) => {
-  const [showAddressForm, setShowAddressForm] = useState(false);
+  const [showAddressModal, setShowAddressModal] = useState(false);
   const [address, setAddress] = useState({
     fullName: '',
     phone: '',
@@ -19,6 +19,24 @@ const CartView = ({
     pincode: '',
     landmark: ''
   });
+  
+  // Validation errors state
+  const [validationErrors, setValidationErrors] = useState({});
+  
+  // Tip options
+  const [selectedTip, setSelectedTip] = useState(0);
+  const [customTip, setCustomTip] = useState('');
+  const tipOptions = [
+    { amount: 10, label: '₹10' },
+    { amount: 20, label: '₹20' },
+    { amount: 30, label: '₹30' },
+    { amount: 50, label: '₹50' },
+    { amount: 100, label: '₹100' },
+    { amount: 0, label: 'Custom' }
+  ];
+
+  // Ref for modal overlay
+  const modalRef = useRef(null);
 
   // Scroll to top when component mounts
   useEffect(() => {
@@ -30,9 +48,23 @@ const CartView = ({
     setActiveView('medicine');
   };
 
-  // Address form toggle without scroll
-  const handleAddressFormToggle = (show) => {
-    setShowAddressForm(show);
+  // Modal handlers
+  const openAddressModal = () => {
+    setShowAddressModal(true);
+    document.body.style.overflow = 'hidden'; // Prevent scrolling
+  };
+
+  const closeAddressModal = () => {
+    setShowAddressModal(false);
+    setValidationErrors({}); // Clear validation errors when closing modal
+    document.body.style.overflow = 'auto'; // Re-enable scrolling
+  };
+
+  // Handle click outside modal
+  const handleOverlayClick = (e) => {
+    if (modalRef.current && !modalRef.current.contains(e.target)) {
+      closeAddressModal();
+    }
   };
 
   const BackButton = ({ onClick, text = 'Back' }) => (
@@ -70,14 +102,11 @@ const CartView = ({
 
   // Input validation functions
   const validateFullName = (value) => {
-    // Only allow alphabets and spaces
     return value.replace(/[^a-zA-Z\s]/g, '');
   };
 
   const validatePhone = (value) => {
-    // Only allow numbers 6,7,8,9 and limit to 10 digits
     const numbersOnly = value.replace(/[^0-9]/g, '');
-    // Filter only numbers starting with 6,7,8,9
     const validNumbers = numbersOnly.split('').filter((char, index) => {
       if (index === 0) {
         return ['6','7','8','9'].includes(char);
@@ -89,18 +118,54 @@ const CartView = ({
   };
 
   const validateCity = (value) => {
-    // Only allow alphabets and spaces
     return value.replace(/[^a-zA-Z\s]/g, '');
   };
 
   const validateState = (value) => {
-    // Only allow alphabets and spaces
     return value.replace(/[^a-zA-Z\s]/g, '');
   };
 
   const validatePincode = (value) => {
-    // Only allow numbers and limit to 6 digits
     return value.replace(/[^0-9]/g, '').slice(0, 6);
+  };
+
+  // Validate custom tip input
+  const validateCustomTip = (value) => {
+    const numbersOnly = value.replace(/[^0-9]/g, '');
+    return numbersOnly;
+  };
+
+  // Calculate total with tip
+  const getTotalWithTip = () => {
+    const subtotal = getTotalPrice();
+    let tipAmount = selectedTip;
+    
+    if (selectedTip === 0 && customTip) {
+      tipAmount = parseInt(customTip) || 0;
+    }
+    
+    return {
+      subtotal,
+      tip: tipAmount,
+      total: subtotal + tipAmount
+    };
+  };
+
+  // Handle tip selection
+  const handleTipSelect = (amount) => {
+    setSelectedTip(amount);
+    if (amount !== 0) {
+      setCustomTip('');
+    }
+  };
+
+  // Handle custom tip change
+  const handleCustomTipChange = (value) => {
+    const validatedValue = validateCustomTip(value);
+    setCustomTip(validatedValue);
+    if (validatedValue) {
+      setSelectedTip(0);
+    }
   };
 
   // Handle address form input changes with validation
@@ -127,41 +192,141 @@ const CartView = ({
         validatedValue = value;
     }
 
+    // Clear validation error for this field when user starts typing
+    if (validationErrors[field]) {
+      setValidationErrors(prev => {
+        const newErrors = { ...prev };
+        delete newErrors[field];
+        return newErrors;
+      });
+    }
+
     setAddress(prev => ({
       ...prev,
       [field]: validatedValue
     }));
   };
 
-  // Validate address form
+  // Field-specific validation
+  const validateField = (field, value) => {
+    switch (field) {
+      case 'fullName':
+        if (!value.trim()) return 'Full name is required';
+        if (value.trim().length < 3) return 'Full name must be at least 3 characters';
+        return '';
+        
+      case 'phone':
+        if (!value.trim()) return 'Phone number is required';
+        if (value.length !== 10) return 'Phone number must be 10 digits';
+        if (!['6','7','8','9'].includes(value[0])) return 'Phone number must start with 6,7,8 or 9';
+        return '';
+        
+      case 'street':
+        if (!value.trim()) return 'Street address is required';
+        if (value.trim().length < 5) return 'Please enter a valid street address';
+        return '';
+        
+      case 'city':
+        if (!value.trim()) return 'City is required';
+        if (value.trim().length < 2) return 'Please enter a valid city name';
+        return '';
+        
+      case 'state':
+        if (!value.trim()) return 'State is required';
+        if (value.trim().length < 2) return 'Please enter a valid state name';
+        return '';
+        
+      case 'pincode':
+        if (!value.trim()) return 'Pincode is required';
+        if (value.length !== 6) return 'Pincode must be 6 digits';
+        return '';
+        
+      default:
+        return '';
+    }
+  };
+
+  // Validate entire address form
   const validateAddress = () => {
-    const { fullName, phone, street, city, state, pincode } = address;
-    if (!fullName.trim()) return 'Please enter full name';
-    if (!phone.trim() || phone.length !== 10) return 'Please enter valid 10-digit phone number';
-    if (!street.trim()) return 'Please enter street address';
-    if (!city.trim()) return 'Please enter city';
-    if (!state.trim()) return 'Please enter state';
-    if (!pincode.trim() || pincode.length !== 6) return 'Please enter valid 6-digit pincode';
-    return null;
+    const errors = {};
+    let isValid = true;
+
+    const fieldsToValidate = ['fullName', 'phone', 'street', 'city', 'state', 'pincode'];
+    
+    fieldsToValidate.forEach(field => {
+      const error = validateField(field, address[field]);
+      if (error) {
+        errors[field] = error;
+        isValid = false;
+      }
+    });
+
+    setValidationErrors(errors);
+    return isValid;
   };
 
   // Handle checkout process
   const handleCheckout = async () => {
-    if (!showAddressForm) {
-      // First step: Show address form
-      handleAddressFormToggle(true);
+    // First step: Open address modal
+    openAddressModal();
+  };
+
+  // Handle final payment submission
+  const handlePaymentSubmit = async () => {
+    // Validate address
+    if (!validateAddress()) {
+      // Scroll to first error
+      const firstErrorField = Object.keys(validationErrors)[0];
+      if (firstErrorField) {
+        const element = document.getElementById(`address-${firstErrorField}`);
+        if (element) {
+          element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          element.focus();
+        }
+      }
       return;
     }
 
-    // Second step: Validate address and proceed to payment
-    const validationError = validateAddress();
-    if (validationError) {
-      alert(validationError);
-      return;
-    }
+    // Prepare checkout data with tip
+    const totals = getTotalWithTip();
+    const checkoutData = {
+      address,
+      tip: totals.tip,
+      totalAmount: totals.total
+    };
 
-    // Proceed with payment
-    await handleCheckoutConfirmation(address);
+    // Close modal first
+    closeAddressModal();
+
+    // Proceed with payment (wrap in try-catch to handle payment cancellation)
+    try {
+      await handleCheckoutConfirmation(checkoutData);
+    } catch (error) {
+      // Handle payment cancellation or error
+      console.log('Payment was cancelled or failed:', error);
+      // No alert or localhost message shown
+    }
+  };
+
+  // Helper function to render error message
+  const renderErrorMessage = (field) => {
+    if (validationErrors[field]) {
+      return (
+        <div style={{
+          color: '#ff4444',
+          fontSize: '0.75rem',
+          marginTop: '0.25rem',
+          marginLeft: '0.25rem',
+          display: 'flex',
+          alignItems: 'center',
+          gap: '0.25rem'
+        }}>
+          <span style={{ fontSize: '0.9rem' }}>⚠️</span>
+          {validationErrors[field]}
+        </div>
+      );
+    }
+    return null;
   };
 
   return (
@@ -191,7 +356,7 @@ const CartView = ({
         <div style={{
           position: 'absolute',
           left: 0,
-          top: '50%',
+          top: '10%',
           marginTop: '1.5rem',
           transform: 'translateY(-50%)',
         }}>
@@ -347,7 +512,7 @@ const CartView = ({
                 e.target.style.boxShadow = '0 2px 8px rgba(124, 42, 98, 0.3)';
               }}
             >
-              🏥 Shop Medicines Now
+               Shop Medicines Now
             </button>
           </div>
         ) : (
@@ -423,13 +588,13 @@ const CartView = ({
                         fontSize: '1rem',
                         color: '#7C2A62',
                         fontWeight: '700'
-                      }}>💊 {item.name}</h4>
+                      }}> {item.name}</h4>
                       <p style={{
                         margin: '0 0 0.25rem 0',
                         fontSize: '0.8rem',
                         color: '#666',
                         fontWeight: '500'
-                      }}>🏢 {item.vendor}</p>
+                      }}> {item.vendor}</p>
                       <p style={{
                         margin: 0,
                         fontSize: '0.85rem',
@@ -586,232 +751,76 @@ const CartView = ({
                   paddingBottom: '0.75rem',
                 }}>💰 Order Summary</h3>
                 
-                {showAddressForm && (
-                  <div style={{
+                {/* Tip Section - Always Visible */}
+                <div style={{
+                  marginBottom: '1rem',
+                  padding: '1.25rem',
+                  backgroundColor: '#f8f5ff',
+                  borderRadius: '12px',
+                  border: '1px solid #F7D9EB',
+                }}>
+                  <h4 style={{
+                    margin: '0 0 1rem 0',
+                    fontSize: '1.1rem',
+                    fontWeight: '700',
+                    color: '#7C2A62',
+                    textAlign: 'center',
+                  }}>💝 Tip Your Delivery Agent (Optional)</h4>
+                  
+                  <p style={{
+                    fontSize: '0.8rem',
+                    color: '#666',
                     marginBottom: '1rem',
-                    padding: '1.25rem',
-                    backgroundColor: '#f8f5ff',
-                    borderRadius: '12px',
-                    border: '1px solid #F7D9EB',
+                    textAlign: 'center',
+                    fontStyle: 'italic',
                   }}>
-                    <h4 style={{
-                      margin: '0 0 1rem 0',
-                      fontSize: '1.1rem',
-                      fontWeight: '700',
-                      color: '#7C2A62',
-                      textAlign: 'center',
-                    }}>🏠 Delivery Address</h4>
-                    
-                    {/* Full Name & Phone Number - Same Row */}
-                    <div style={{
-                      display: 'grid',
-                      gridTemplateColumns: '1fr 1fr',
-                      gap: '0.75rem',
-                      marginBottom: '0.75rem'
-                    }}>
-                      <div>
-                        <label style={{
-                          display: 'block',
-                          fontSize: '0.8rem',
-                          fontWeight: '600',
-                          color: '#7C2A62',
-                          marginBottom: '0.25rem',
-                          marginLeft: '0.25rem'
-                        }}>
-                          Full Name *
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="Enter full name"
-                          value={address.fullName}
-                          onChange={(e) => handleAddressChange('fullName', e.target.value)}
-                          style={{
-                            width: '100%',
-                            padding: '0.75rem',
-                            border: '1px solid #F7D9EB',
-                            borderRadius: '8px',
-                            fontSize: '0.9rem',
-                            outline: 'none',
-                            transition: 'border-color 0.3s ease',
-                            backgroundColor: 'white',
-                            boxSizing: 'border-box',
-                          }}
-                          onFocus={(e) => e.target.style.borderColor = '#7C2A62'}
-                          onBlur={(e) => e.target.style.borderColor = '#F7D9EB'}
-                        />
-                      </div>
-                      <div>
-                        <label style={{
-                          display: 'block',
-                          fontSize: '0.8rem',
-                          fontWeight: '600',
-                          color: '#7C2A62',
-                          marginBottom: '0.25rem',
-                          marginLeft: '0.25rem'
-                        }}>
-                          Phone Number *
-                        </label>
-                        <input
-                          type="tel"
-                          placeholder="6,7,8,9 numbers only"
-                          value={address.phone}
-                          onChange={(e) => handleAddressChange('phone', e.target.value)}
-                          style={{
-                            width: '100%',
-                            padding: '0.75rem',
-                            border: '1px solid #F7D9EB',
-                            borderRadius: '8px',
-                            fontSize: '0.9rem',
-                            outline: 'none',
-                            transition: 'border-color 0.3s ease',
-                            backgroundColor: 'white',
-                            boxSizing: 'border-box',
-                          }}
-                          maxLength="10"
-                          onFocus={(e) => e.target.style.borderColor = '#7C2A62'}
-                          onBlur={(e) => e.target.style.borderColor = '#F7D9EB'}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Street Address - Full Width */}
-                    <div style={{ marginBottom: '0.75rem' }}>
-                      <label style={{
-                        display: 'block',
-                        fontSize: '0.8rem',
-                        fontWeight: '600',
-                        color: '#7C2A62',
-                        marginBottom: '0.25rem',
-                        marginLeft: '0.25rem'
-                      }}>
-                        Street Address *
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Enter street address"
-                        value={address.street}
-                        onChange={(e) => handleAddressChange('street', e.target.value)}
+                    Support your delivery agent with a small tip for their service
+                  </p>
+                  
+                  {/* Tip Options */}
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, 1fr)',
+                    gap: '0.5rem',
+                    marginBottom: '1rem'
+                  }}>
+                    {tipOptions.map((tip) => (
+                      <button
+                        key={tip.amount}
                         style={{
-                          width: '100%',
-                          padding: '0.75rem',
-                          border: '1px solid #F7D9EB',
+                          padding: '0.75rem 0.5rem',
+                          border: `2px solid ${selectedTip === tip.amount ? '#4CAF50' : '#F7D9EB'}`,
+                          backgroundColor: selectedTip === tip.amount ? '#E8F5E9' : 'white',
                           borderRadius: '8px',
+                          cursor: 'pointer',
                           fontSize: '0.9rem',
-                          outline: 'none',
-                          transition: 'border-color 0.3s ease',
-                          backgroundColor: 'white',
-                          boxSizing: 'border-box',
+                          fontWeight: selectedTip === tip.amount ? '700' : '600',
+                          color: selectedTip === tip.amount ? '#4CAF50' : '#7C2A62',
+                          transition: 'all 0.2s ease',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
                         }}
-                        onFocus={(e) => e.target.style.borderColor = '#7C2A62'}
-                        onBlur={(e) => e.target.style.borderColor = '#F7D9EB'}
-                      />
-                    </div>
-
-                    {/* Landmark - Full Width */}
-                    <div style={{ marginBottom: '0.75rem' }}>
-                      <label style={{
-                        display: 'block',
-                        fontSize: '0.8rem',
-                        fontWeight: '600',
-                        color: '#7C2A62',
-                        marginBottom: '0.25rem',
-                        marginLeft: '0.25rem'
-                      }}>
-                        Landmark (Optional)
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Enter nearby landmark"
-                        value={address.landmark}
-                        onChange={(e) => handleAddressChange('landmark', e.target.value)}
-                        style={{
-                          width: '100%',
-                          padding: '0.75rem',
-                          border: '1px solid #F7D9EB',
-                          borderRadius: '8px',
-                          fontSize: '0.9rem',
-                          outline: 'none',
-                          transition: 'border-color 0.3s ease',
-                          backgroundColor: 'white',
-                          boxSizing: 'border-box',
-                        }}
-                        onFocus={(e) => e.target.style.borderColor = '#7C2A62'}
-                        onBlur={(e) => e.target.style.borderColor = '#F7D9EB'}
-                      />
-                    </div>
-
-                    {/* City & State - Same Row */}
-                    <div style={{
-                      display: 'grid',
-                      gridTemplateColumns: '1fr 1fr',
-                      gap: '0.75rem',
-                      marginBottom: '0.75rem'
-                    }}>
-                      <div>
-                        <label style={{
-                          display: 'block',
-                          fontSize: '0.8rem',
-                          fontWeight: '600',
-                          color: '#7C2A62',
-                          marginBottom: '0.25rem',
-                          marginLeft: '0.25rem'
-                        }}>
-                          City *
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="Enter city"
-                          value={address.city}
-                          onChange={(e) => handleAddressChange('city', e.target.value)}
-                          style={{
-                            width: '100%',
-                            padding: '0.75rem',
-                            border: '1px solid #F7D9EB',
-                            borderRadius: '8px',
-                            fontSize: '0.9rem',
-                            outline: 'none',
-                            transition: 'border-color 0.3s ease',
-                            backgroundColor: 'white',
-                            boxSizing: 'border-box',
-                          }}
-                          onFocus={(e) => e.target.style.borderColor = '#7C2A62'}
-                          onBlur={(e) => e.target.style.borderColor = '#F7D9EB'}
-                        />
-                      </div>
-                      <div>
-                        <label style={{
-                          display: 'block',
-                          fontSize: '0.8rem',
-                          fontWeight: '600',
-                          color: '#7C2A62',
-                          marginBottom: '0.25rem',
-                          marginLeft: '0.25rem'
-                        }}>
-                          State *
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="Enter state"
-                          value={address.state}
-                          onChange={(e) => handleAddressChange('state', e.target.value)}
-                          style={{
-                            width: '100%',
-                            padding: '0.75rem',
-                            border: '1px solid #F7D9EB',
-                            borderRadius: '8px',
-                            fontSize: '0.9rem',
-                            outline: 'none',
-                            transition: 'border-color 0.3s ease',
-                            backgroundColor: 'white',
-                            boxSizing: 'border-box',
-                          }}
-                          onFocus={(e) => e.target.style.borderColor = '#7C2A62'}
-                          onBlur={(e) => e.target.style.borderColor = '#F7D9EB'}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Pincode - Full Width */}
+                        onClick={() => handleTipSelect(tip.amount)}
+                        type="button"
+                      >
+                        {tip.label}
+                        {tip.amount > 0 && (
+                          <span style={{
+                            fontSize: '0.7rem',
+                            color: selectedTip === tip.amount ? '#4CAF50' : '#999',
+                            marginTop: '0.2rem'
+                          }}>
+                            👍
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                  
+                  {/* Custom Tip Input */}
+                  {selectedTip === 0 && (
                     <div>
                       <label style={{
                         display: 'block',
@@ -821,31 +830,31 @@ const CartView = ({
                         marginBottom: '0.25rem',
                         marginLeft: '0.25rem'
                       }}>
-                        Pincode *
+                        Enter Custom Tip Amount (₹)
                       </label>
                       <input
                         type="text"
-                        placeholder="6-digit numbers only"
-                        value={address.pincode}
-                        onChange={(e) => handleAddressChange('pincode', e.target.value)}
+                        placeholder="Enter amount"
+                        value={customTip}
+                        onChange={(e) => handleCustomTipChange(e.target.value)}
                         style={{
                           width: '100%',
                           padding: '0.75rem',
-                          border: '1px solid #F7D9EB',
+                          border: '2px solid #F7D9EB',
                           borderRadius: '8px',
                           fontSize: '0.9rem',
                           outline: 'none',
                           transition: 'border-color 0.3s ease',
                           backgroundColor: 'white',
                           boxSizing: 'border-box',
+                          textAlign: 'center'
                         }}
-                        maxLength="6"
                         onFocus={(e) => e.target.style.borderColor = '#7C2A62'}
                         onBlur={(e) => e.target.style.borderColor = '#F7D9EB'}
                       />
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
                 
                 {/* Price Breakdown */}
                 <div style={{
@@ -863,6 +872,7 @@ const CartView = ({
                     <span style={{ fontSize: '1rem', fontWeight: '600' }}>Subtotal:</span>
                     <span style={{ fontSize: '1rem', fontWeight: '600' }}>₹{formatIndianNumber(getTotalPrice())}</span>
                   </div>
+                  
                   <div style={{
                     display: 'flex',
                     justifyContent: 'space-between',
@@ -877,6 +887,7 @@ const CartView = ({
                       fontSize: '1rem'
                     }}>🆓 Free</span>
                   </div>
+                  
                   <div style={{
                     display: 'flex',
                     justifyContent: 'space-between',
@@ -887,6 +898,38 @@ const CartView = ({
                     <span style={{ fontSize: '0.9rem', fontWeight: '500' }}>Tax (GST):</span>
                     <span style={{ fontSize: '0.9rem', fontWeight: '500' }}>₹0</span>
                   </div>
+                  
+                  {/* Tip Display */}
+                  <div style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    paddingBottom: '0.75rem',
+                    borderBottom: '1px solid #f0f0f0'
+                  }}>
+                    <div>
+                      <span style={{ fontSize: '0.9rem', fontWeight: '500' }}>Delivery Tip:</span>
+                      <span style={{
+                        fontSize: '0.7rem',
+                        color: '#4CAF50',
+                        marginLeft: '0.5rem',
+                        backgroundColor: '#E8F5E9',
+                        padding: '0.1rem 0.3rem',
+                        borderRadius: '4px'
+                      }}>
+                        Optional
+                      </span>
+                    </div>
+                    <span style={{
+                      color: getTotalWithTip().tip > 0 ? '#FF9800' : '#666',
+                      fontWeight: getTotalWithTip().tip > 0 ? '700' : '500',
+                      fontSize: getTotalWithTip().tip > 0 ? '1rem' : '0.9rem'
+                    }}>
+                      {getTotalWithTip().tip > 0 ? `₹${formatIndianNumber(getTotalWithTip().tip)}` : '₹0'}
+                    </span>
+                  </div>
+                  
+                  {/* Grand Total */}
                   <div style={{
                     display: 'flex',
                     justifyContent: 'space-between',
@@ -900,9 +943,25 @@ const CartView = ({
                     padding: '1.25rem',
                     borderRadius: '10px',
                   }}>
-                    <span>Total Amount:</span>
-                    <span>₹{formatIndianNumber(getTotalPrice())}</span>
+                    <span>Grand Total:</span>
+                    <span>₹{formatIndianNumber(getTotalWithTip().total)}</span>
                   </div>
+                  
+                  {/* Tip Note */}
+                  {getTotalWithTip().tip > 0 && (
+                    <div style={{
+                      fontSize: '0.75rem',
+                      color: '#4CAF50',
+                      textAlign: 'center',
+                      fontStyle: 'italic',
+                      backgroundColor: '#E8F5E9',
+                      padding: '0.5rem',
+                      borderRadius: '6px',
+                      border: '1px solid #C8E6C9'
+                    }}>
+                      💝 Thank you for supporting your delivery agent!
+                    </div>
+                  )}
                 </div>
                 
                 {/* Checkout Button */}
@@ -938,44 +997,463 @@ const CartView = ({
                     }
                   }}
                 >
-                  {paymentLoading ? '⏳ Processing Payment...' : 
-                   showAddressForm ? '💳 Proceed to Payment' : '🚀 Proceed to Checkout'}
+                  {paymentLoading ? '⏳ Processing Payment...' : '🚀 Proceed to Checkout'}
                 </button>
-                
-                {showAddressForm && (
-                  <button 
-                    style={{
-                      width: '100%',
-                      padding: '0.75rem',
-                      backgroundColor: 'transparent',
-                      color: '#7C2A62',
-                      border: '1px solid #7C2A62',
-                      borderRadius: '8px',
-                      cursor: 'pointer',
-                      fontSize: '0.9rem',
-                      fontWeight: '600',
-                      marginTop: '0.5rem',
-                      transition: 'all 0.3s ease',
-                    }}
-                    onClick={() => handleAddressFormToggle(false)}
-                    type="button"
-                    onMouseEnter={(e) => {
-                      e.target.style.backgroundColor = '#7C2A62';
-                      e.target.style.color = 'white';
-                    }}
-                    onMouseLeave={(e) => {
-                      e.target.style.backgroundColor = 'transparent';
-                      e.target.style.color = '#7C2A62';
-                    }}
-                  >
-                    ← Back to Cart
-                  </button>
-                )}
               </div>
             </div>
           </>
         )}
       </div>
+
+      {/* Address Modal Popup */}
+      {showAddressModal && (
+        <div 
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.5)',
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'center',
+            zIndex: 1000,
+            padding: '1rem',
+            animation: 'fadeIn 0.3s ease',
+            cursor: 'pointer'
+          }}
+          onClick={handleOverlayClick}
+        >
+          <div 
+            ref={modalRef}
+            style={{
+              backgroundColor: 'white',
+              borderRadius: '15px',
+              width: '100%',
+              maxWidth: '600px',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              boxShadow: '0 10px 30px rgba(0,0,0,0.2)',
+              animation: 'slideUp 0.3s ease',
+              cursor: 'default'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div style={{
+              padding: '1.5rem 2rem',
+              borderBottom: '2px solid #F7D9EB',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              backgroundColor: '#f8f5ff',
+              borderTopLeftRadius: '15px',
+              borderTopRightRadius: '15px',
+              position: 'sticky',
+              top: 0,
+              zIndex: 1
+            }}>
+              <h2 style={{
+                margin: 0,
+                color: '#7C2A62',
+                fontSize: '1.5rem',
+                fontWeight: '800',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.5rem'
+              }}>
+                📍 Delivery Address
+              </h2>
+              <button
+                onClick={closeAddressModal}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  fontSize: '1.5rem',
+                  cursor: 'pointer',
+                  color: '#7C2A62',
+                  padding: '0.5rem',
+                  borderRadius: '50%',
+                  width: '40px',
+                  height: '40px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  transition: 'all 0.3s ease'
+                }}
+                onMouseEnter={(e) => {
+                  e.target.style.backgroundColor = '#F7D9EB';
+                  e.target.style.transform = 'rotate(90deg)';
+                }}
+                onMouseLeave={(e) => {
+                  e.target.style.backgroundColor = 'transparent';
+                  e.target.style.transform = 'rotate(0deg)';
+                }}
+                type="button"
+              >
+                ×
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div style={{
+              padding: '2rem'
+            }}>
+              <p style={{
+                margin: '0 0 1.5rem 0',
+                color: '#666',
+                fontSize: '0.95rem',
+                lineHeight: '1.5'
+              }}>
+                Please enter your delivery details. All fields marked with * are required.
+              </p>
+
+              {/* Address Form */}
+              <div style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '1.5rem'
+              }}>
+                {/* Full Name & Phone Number - Same Row */}
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: '1rem'
+                }}>
+                  <div id="address-fullName">
+                    <label style={{
+                      display: 'block',
+                      fontSize: '0.85rem',
+                      fontWeight: '600',
+                      color: '#7C2A62',
+                      marginBottom: '0.5rem'
+                    }}>
+                      Full Name *
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Enter full name"
+                      value={address.fullName}
+                      onChange={(e) => handleAddressChange('fullName', e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '0.75rem',
+                        border: `2px solid ${validationErrors.fullName ? '#ff4444' : '#F7D9EB'}`,
+                        borderRadius: '8px',
+                        fontSize: '0.9rem',
+                        outline: 'none',
+                        transition: 'border-color 0.3s ease',
+                        backgroundColor: 'white',
+                        boxSizing: 'border-box',
+                      }}
+                      onFocus={(e) => e.target.style.borderColor = '#7C2A62'}
+                      onBlur={(e) => {
+                        if (!validationErrors.fullName) {
+                          e.target.style.borderColor = '#F7D9EB';
+                        }
+                      }}
+                    />
+                    {renderErrorMessage('fullName')}
+                  </div>
+                  <div id="address-phone">
+                    <label style={{
+                      display: 'block',
+                      fontSize: '0.85rem',
+                      fontWeight: '600',
+                      color: '#7C2A62',
+                      marginBottom: '0.5rem'
+                    }}>
+                      Phone Number *
+                    </label>
+                    <input
+                      type="tel"
+                      placeholder="6,7,8,9 numbers only"
+                      value={address.phone}
+                      onChange={(e) => handleAddressChange('phone', e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '0.75rem',
+                        border: `2px solid ${validationErrors.phone ? '#ff4444' : '#F7D9EB'}`,
+                        borderRadius: '8px',
+                        fontSize: '0.9rem',
+                        outline: 'none',
+                        transition: 'border-color 0.3s ease',
+                        backgroundColor: 'white',
+                        boxSizing: 'border-box',
+                      }}
+                      maxLength="10"
+                      onFocus={(e) => e.target.style.borderColor = '#7C2A62'}
+                      onBlur={(e) => {
+                        if (!validationErrors.phone) {
+                          e.target.style.borderColor = '#F7D9EB';
+                        }
+                      }}
+                    />
+                    {renderErrorMessage('phone')}
+                  </div>
+                </div>
+
+                {/* Street Address - Full Width */}
+                <div id="address-street">
+                  <label style={{
+                    display: 'block',
+                    fontSize: '0.85rem',
+                    fontWeight: '600',
+                    color: '#7C2A62',
+                    marginBottom: '0.5rem'
+                  }}>
+                    Street Address *
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Enter street address"
+                    value={address.street}
+                    onChange={(e) => handleAddressChange('street', e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '0.75rem',
+                      border: `2px solid ${validationErrors.street ? '#ff4444' : '#F7D9EB'}`,
+                      borderRadius: '8px',
+                      fontSize: '0.9rem',
+                      outline: 'none',
+                      transition: 'border-color 0.3s ease',
+                      backgroundColor: 'white',
+                      boxSizing: 'border-box',
+                    }}
+                    onFocus={(e) => e.target.style.borderColor = '#7C2A62'}
+                    onBlur={(e) => {
+                      if (!validationErrors.street) {
+                        e.target.style.borderColor = '#F7D9EB';
+                      }
+                    }}
+                  />
+                  {renderErrorMessage('street')}
+                </div>
+
+                {/* Landmark - Full Width */}
+                <div>
+                  <label style={{
+                    display: 'block',
+                    fontSize: '0.85rem',
+                    fontWeight: '600',
+                    color: '#7C2A62',
+                    marginBottom: '0.5rem'
+                  }}>
+                    Landmark (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Enter nearby landmark"
+                    value={address.landmark}
+                    onChange={(e) => handleAddressChange('landmark', e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '0.75rem',
+                      border: '2px solid #F7D9EB',
+                      borderRadius: '8px',
+                      fontSize: '0.9rem',
+                      outline: 'none',
+                      transition: 'border-color 0.3s ease',
+                      backgroundColor: 'white',
+                      boxSizing: 'border-box',
+                    }}
+                    onFocus={(e) => e.target.style.borderColor = '#7C2A62'}
+                    onBlur={(e) => e.target.style.borderColor = '#F7D9EB'}
+                  />
+                </div>
+
+                {/* City & State - Same Row */}
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: '1rem'
+                }}>
+                  <div id="address-city">
+                    <label style={{
+                      display: 'block',
+                      fontSize: '0.85rem',
+                      fontWeight: '600',
+                      color: '#7C2A62',
+                      marginBottom: '0.5rem'
+                    }}>
+                      City *
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Enter city"
+                      value={address.city}
+                      onChange={(e) => handleAddressChange('city', e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '0.75rem',
+                        border: `2px solid ${validationErrors.city ? '#ff4444' : '#F7D9EB'}`,
+                        borderRadius: '8px',
+                        fontSize: '0.9rem',
+                        outline: 'none',
+                        transition: 'border-color 0.3s ease',
+                        backgroundColor: 'white',
+                        boxSizing: 'border-box',
+                      }}
+                      onFocus={(e) => e.target.style.borderColor = '#7C2A62'}
+                      onBlur={(e) => {
+                        if (!validationErrors.city) {
+                          e.target.style.borderColor = '#F7D9EB';
+                        }
+                      }}
+                    />
+                    {renderErrorMessage('city')}
+                  </div>
+                  <div id="address-state">
+                    <label style={{
+                      display: 'block',
+                      fontSize: '0.85rem',
+                      fontWeight: '600',
+                      color: '#7C2A62',
+                      marginBottom: '0.5rem'
+                    }}>
+                      State *
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Enter state"
+                      value={address.state}
+                      onChange={(e) => handleAddressChange('state', e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '0.75rem',
+                        border: `2px solid ${validationErrors.state ? '#ff4444' : '#F7D9EB'}`,
+                        borderRadius: '8px',
+                        fontSize: '0.9rem',
+                        outline: 'none',
+                        transition: 'border-color 0.3s ease',
+                        backgroundColor: 'white',
+                        boxSizing: 'border-box',
+                      }}
+                      onFocus={(e) => e.target.style.borderColor = '#7C2A62'}
+                      onBlur={(e) => {
+                        if (!validationErrors.state) {
+                          e.target.style.borderColor = '#F7D9EB';
+                        }
+                      }}
+                    />
+                    {renderErrorMessage('state')}
+                  </div>
+                </div>
+
+                {/* Pincode - Full Width */}
+                <div id="address-pincode">
+                  <label style={{
+                    display: 'block',
+                    fontSize: '0.85rem',
+                    fontWeight: '600',
+                    color: '#7C2A62',
+                    marginBottom: '0.5rem'
+                  }}>
+                    Pincode *
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="6-digit numbers only"
+                    value={address.pincode}
+                    onChange={(e) => handleAddressChange('pincode', e.target.value)}
+                    style={{
+                      width: '100%',
+                      padding: '0.75rem',
+                      border: `2px solid ${validationErrors.pincode ? '#ff4444' : '#F7D9EB'}`,
+                      borderRadius: '8px',
+                      fontSize: '0.9rem',
+                      outline: 'none',
+                      transition: 'border-color 0.3s ease',
+                      backgroundColor: 'white',
+                      boxSizing: 'border-box',
+                    }}
+                    maxLength="6"
+                    onFocus={(e) => e.target.style.borderColor = '#7C2A62'}
+                    onBlur={(e) => {
+                      if (!validationErrors.pincode) {
+                        e.target.style.borderColor = '#F7D9EB';
+                      }
+                    }}
+                  />
+                  {renderErrorMessage('pincode')}
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div style={{
+              padding: '1.5rem 2rem',
+              borderTop: '2px solid #F7D9EB',
+              display: 'flex',
+              gap: '1rem',
+              justifyContent: 'flex-end',
+              backgroundColor: '#fafafa',
+              borderBottomLeftRadius: '15px',
+              borderBottomRightRadius: '15px'
+            }}>
+              <button
+                onClick={closeAddressModal}
+                style={{
+                  padding: '0.75rem 1.5rem',
+                  backgroundColor: 'transparent',
+                  color: '#7C2A62',
+                  border: '2px solid #7C2A62',
+                  borderRadius: '8px',
+                  cursor: 'pointer',
+                  fontSize: '0.9rem',
+                  fontWeight: '600',
+                  transition: 'all 0.3s ease',
+                }}
+                onMouseEnter={(e) => {
+                  e.target.style.backgroundColor = '#7C2A62';
+                  e.target.style.color = 'white';
+                }}
+                onMouseLeave={(e) => {
+                  e.target.style.backgroundColor = 'transparent';
+                  e.target.style.color = '#7C2A62';
+                }}
+                type="button"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handlePaymentSubmit}
+                disabled={paymentLoading}
+                style={{
+                  padding: '0.75rem 2rem',
+                  backgroundColor: paymentLoading ? '#cccccc' : '#7C2A62',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '8px',
+                  cursor: paymentLoading ? 'not-allowed' : 'pointer',
+                  fontSize: '0.9rem',
+                  fontWeight: '700',
+                  transition: 'all 0.3s ease',
+                  boxShadow: paymentLoading ? 'none' : '0 2px 8px rgba(124, 42, 98, 0.3)',
+                }}
+                onMouseEnter={(e) => {
+                  if (!paymentLoading) {
+                    e.target.style.backgroundColor = '#6a2460';
+                    e.target.style.transform = 'translateY(-2px)';
+                    e.target.style.boxShadow = '0 4px 12px rgba(124, 42, 98, 0.4)';
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  if (!paymentLoading) {
+                    e.target.style.backgroundColor = '#7C2A62';
+                    e.target.style.transform = 'translateY(0)';
+                    e.target.style.boxShadow = '0 2px 8px rgba(124, 42, 98, 0.3)';
+                  }
+                }}
+                type="button"
+              >
+                {paymentLoading ? '⏳ Processing...' : '💳 Proceed to Payment'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add CSS animations */}
       <style>
@@ -984,6 +1462,22 @@ const CartView = ({
             0% { transform: scale(1); }
             50% { transform: scale(1.05); }
             100% { transform: scale(1); }
+          }
+          
+          @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+          }
+          
+          @keyframes slideUp {
+            from {
+              opacity: 0;
+              transform: translateY(30px);
+            }
+            to {
+              opacity: 1;
+              transform: translateY(0);
+            }
           }
         `}
       </style>
